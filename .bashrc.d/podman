@@ -26,3 +26,6 @@ create_sandbox_pod() {
 EOF
 }
 
+claude() {
+	podman run -it --rm -v claude-data:/root/.claude -v $(pwd):$(pwd) -w $(pwd) claude-box /root/.local/bin/claude
+}

@@ -1,0 +1,28 @@
+
+
+create_sandbox_pod() {
+	POD=$1
+	# 1. Create pod: fake root UID, pasta networking, host not reachable via gateway, public DNS
+	podman pod create --name "$POD" \
+	  --network pasta:--no-map-gw \
+	  --dns 1.1.1.1
+
+	podman pod start "$POD"
+
+	# 2. Find the pod's network namespace (held by the infra container)
+	INFRA=$(podman pod inspect -f '{{.InfraContainerID}}' "$POD")
+	PID=$(podman inspect -f '{{.State.Pid}}' "$INFRA")
+
+	# 3. Load LAN-blocking rules into that namespace (as you, via podman's user namespace)
+	podman unshare nsenter -t "$PID" -n nft -f - <<'EOF'
+	table inet nolan {
+	  chain out {
+	    type filter hook output priority 0; policy accept;
+	    oif "lo" accept
+	    ip  daddr { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16, 100.64.0.0/10 } drop
+	    ip6 daddr { fc00::/7, fe80::/10 } drop
+	  }
+	}
+EOF
+}
+

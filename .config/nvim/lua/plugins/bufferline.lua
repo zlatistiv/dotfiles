@@ -1,3 +1,5 @@
 return {
-    "akinsho/bufferline.nvim"
+    "akinsho/bufferline.nvim",
+    event = "VeryLazy",
+    opts = {},
 }

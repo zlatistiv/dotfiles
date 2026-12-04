@@ -2,9 +2,11 @@ vim.api.nvim_create_autocmd('TextYankPost', {
     desc = 'Highlight when yanking (copying) text',
     group = vim.api.nvim_create_augroup('kickstart-highlight-yank', { clear = true }),
     callback = function()
-        vim.highlight.on_yank()
+        vim.hl.on_yank()
     end,
 })
+
+local highlight_augroup = vim.api.nvim_create_augroup('lsp-highlight', { clear = true })
 
 vim.api.nvim_create_autocmd("LspAttach", {
     group = vim.api.nvim_create_augroup('lsp-attach', { clear = true }),
@@ -16,26 +18,19 @@ vim.api.nvim_create_autocmd("LspAttach", {
         -- defaults:
         -- https://neovim.io/doc/user/news-0.11.html#_defaults
 
-        map("gl", vim.diagnostic.open_float, "Open Diagnostic Float")
+        map("gd", _G.tracked_definition, "Goto Definition")
+        map("gD", vim.lsp.buf.declaration, "Goto Declaration")
         map("K", vim.lsp.buf.hover, "Hover Documentation")
         map("gs", vim.lsp.buf.signature_help, "Signature Documentation")
-        map("gD", vim.lsp.buf.declaration, "Goto Declaration")
         map("<leader>la", vim.lsp.buf.code_action, "Code Action")
         map("<leader>lr", vim.lsp.buf.rename, "Rename all references")
-        map("<leader>lf", vim.lsp.buf.format, "Format")
+        map("<leader>rn", vim.lsp.buf.rename, "Rename symbol")
         map("<leader>v", "<cmd>vsplit | lua vim.lsp.buf.definition()<cr>", "Goto Definition in Vertical Split")
 
-        local function client_supports_method(client, method, bufnr)
-            if vim.fn.has 'nvim-0.11' == 1 then
-                return client:supports_method(method, bufnr)
-            else
-                return client.supports_method(method, { bufnr = bufnr })
-            end
-        end
-
         local client = vim.lsp.get_client_by_id(event.data.client_id)
-        if client and client_supports_method(client, vim.lsp.protocol.Methods.textDocument_documentHighlight, event.buf) then
-            local highlight_augroup = vim.api.nvim_create_augroup('lsp-highlight', { clear = false })
+        if client and client:supports_method(vim.lsp.protocol.Methods.textDocument_documentHighlight, event.buf) then
+            -- Clear first so a second highlight-capable client doesn't duplicate the autocmds
+            vim.api.nvim_clear_autocmds({ group = highlight_augroup, buffer = event.buf })
 
             -- When cursor stops moving: Highlights all instances of the symbol under the cursor
             -- When cursor moves: Clears the highlighting
@@ -49,52 +44,15 @@ vim.api.nvim_create_autocmd("LspAttach", {
                 group = highlight_augroup,
                 callback = vim.lsp.buf.clear_references,
             })
-
-            -- When LSP detaches: Clears the highlighting
-            vim.api.nvim_create_autocmd('LspDetach', {
-                group = vim.api.nvim_create_augroup('lsp-detach', { clear = true }),
-                callback = function(event2)
-                    vim.lsp.buf.clear_references()
-                    vim.api.nvim_clear_autocmds { group = 'lsp-highlight', buffer = event2.buf }
-                end,
-            })
         end
     end,
-
 })
 
-vim.api.nvim_create_autocmd("BufEnter", {
-  callback = function()
-	vim.opt.tabstop = 8
-	vim.opt.shiftwidth = 0    -- Always mirrors tabstop
-	vim.opt.expandtab = false
-  end,
+-- When LSP detaches: Clears the highlighting of that buffer
+vim.api.nvim_create_autocmd('LspDetach', {
+    group = vim.api.nvim_create_augroup('lsp-detach', { clear = true }),
+    callback = function(event)
+        vim.lsp.util.buf_clear_references(event.buf)
+        vim.api.nvim_clear_autocmds({ group = highlight_augroup, buffer = event.buf })
+    end,
 })
-
--- disable netrw at the very start of your init.lua
-vim.g.loaded_netrw = 1
-vim.g.loaded_netrwPlugin = 1
-
--- optionally enable 24-bit colour
-vim.opt.termguicolors = true
-
--- empty setup using defaults
---require("nvim-tree").setup()
-
--- OR setup with some options
-require("nvim-tree").setup({
-  sort = {
-    sorter = "case_sensitive",
-  },
-  view = {
-    width = 30,
-  },
-  renderer = {
-    group_empty = true,
-  },
-  filters = {
-    dotfiles = true,
-  },
-})
-
-require("bufferline").setup{}

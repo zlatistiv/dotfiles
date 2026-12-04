@@ -1,31 +1,10 @@
 vim.keymap.set('n', '<Esc>', '<cmd>nohlsearch<CR>')
 
---vim.keymap.set('n', 'gr', vim.lsp.buf.references)
-vim.keymap.set('n', 'gd', vim.lsp.buf.definition, { buffer = true })
-vim.keymap.set('n', 'gD', vim.lsp.buf.declaration, { buffer = true })
-
-local tb = require('telescope.builtin')
-vim.keymap.set('n', '<leader>ws', tb.lsp_dynamic_workspace_symbols)
-vim.keymap.set('n', '<leader>ds', tb.lsp_document_symbols)
-vim.keymap.set('n', 'gr', tb.lsp_references)  -- nicer than the quickfix version
-
--- Grep text inside a specific directory
-vim.keymap.set('n', '<leader>fd', function()
-	local dir = vim.fn.input('Dir: ', '', 'dir')
-	if dir == '' then dir = '.' end
-	tb.live_grep({ search_dirs = { dir } })
-end)
-
-vim.g.mapleader = " "
-
--- telescope
-vim.keymap.set("n", "<leader>fs", ":Telescope find_files<cr>")
-vim.keymap.set("n", "<leader>fp", ":Telescope git_files<cr>")
-vim.keymap.set("n", "<leader>fz", ":Telescope live_grep<cr>")
-vim.keymap.set("n", "<leader>fo", ":Telescope oldfiles<cr>")
+-- Telescope mappings live in lua/plugins/telescope.lua
+-- so telescope loads on first use instead of at startup.
 
 -- filetree
-vim.keymap.set("n", "<leader>e", ":NvimTreeFindFileToggle<cr>")
+vim.keymap.set("n", "<leader>t", "<cmd>NvimTreeFindFileToggle<cr>", { desc = "Toggle file tree" })
 
 -- Move to next/previous buffer
 vim.keymap.set("n", "<S-l>", "<cmd>bn<cr>")
@@ -35,27 +14,34 @@ vim.keymap.set("n", "<S-h>", "<cmd>bp<cr>")
 vim.keymap.set({"n", "v"}, "<leader>y", [["+y]])
 
 -- Errors
-vim.keymap.set('n', '<leader>e', vim.diagnostic.open_float)
+vim.keymap.set('n', '<leader>e', vim.diagnostic.open_float, { desc = "Open diagnostic float" })
+vim.keymap.set('n', 'gl', vim.diagnostic.open_float, { desc = "Open diagnostic float" })
 
 -- close the current buffer and go to the last one
--- vim.keymap.set("n", "<leader>bd", "<cmd>buffer # | bdelete #<CR>")
 vim.keymap.set("n", "<leader>bd", function()
   local current = vim.api.nvim_get_current_buf()
-  local alt = vim.fn.bufnr("#")
+  if vim.bo[current].modified then
+    vim.notify("Buffer has unsaved changes", vim.log.levels.WARN)
+    return
+  end
 
-  if alt > 0 and vim.fn.buflisted(alt) == 1 then
+  local alt = vim.fn.bufnr("#")
+  if alt > 0 and alt ~= current and vim.fn.buflisted(alt) == 1 then
     vim.cmd("buffer " .. alt)
   else
     vim.cmd("bnext")
   end
 
   if vim.api.nvim_buf_is_valid(current) then
-    vim.cmd("bdelete " .. current)
+    pcall(vim.cmd, "bdelete " .. current)
   end
 end, { desc = "Close buffer and switch to previous" })
 
 
+-- Go-to-definition that remembers which buffers were open before the jump,
+-- so <C-o> can close buffers that were only opened by the jump.
 _G.pre_jump_buffers = _G.pre_jump_buffers or {}
+local MAX_JUMP_SNAPSHOTS = 100
 
 function _G.tracked_definition()
   local origin = vim.api.nvim_get_current_buf()
@@ -66,38 +52,66 @@ function _G.tracked_definition()
     end
   end
 
-  vim.lsp.buf.definition()
+  vim.lsp.buf.definition({
+    on_list = function(opts)
+      local items = opts.items or {}
+      if #items == 0 then
+        vim.notify("No definition found", vim.log.levels.INFO)
+        return
+      end
+      if #items > 1 then
+        vim.fn.setqflist({}, " ", opts)
+        vim.cmd("botright copen")
+        return
+      end
 
-  -- Check after the async jump lands
-  local timer = vim.uv.new_timer()
-  timer:start(50, 0, vim.schedule_wrap(function()
-    timer:close()
-    if vim.api.nvim_get_current_buf() ~= origin then
-      table.insert(_G.pre_jump_buffers, open)
-    end
-  end))
+      local item = items[1]
+      local buf = item.bufnr or vim.fn.bufadd(item.filename)
+      vim.cmd("normal! m'") -- add current position to the jumplist
+      vim.bo[buf].buflisted = true
+      vim.api.nvim_win_set_buf(0, buf)
+      pcall(vim.api.nvim_win_set_cursor, 0, { item.lnum, math.max(item.col - 1, 0) })
+      vim.cmd("normal! zv")
+
+      if buf ~= origin then
+        table.insert(_G.pre_jump_buffers, open)
+        if #_G.pre_jump_buffers > MAX_JUMP_SNAPSHOTS then
+          table.remove(_G.pre_jump_buffers, 1)
+        end
+      end
+    end,
+  })
 end
 
 vim.keymap.set("n", "<C-o>", function()
   local current_buf = vim.api.nvim_get_current_buf()
 
-  local snapshot, snapshot_idx
+  vim.cmd("normal! " .. vim.v.count1 .. "\15") -- \15 == <C-o>
+
+  -- Only clean up when we actually left the buffer
+  if vim.api.nvim_get_current_buf() == current_buf then
+    return
+  end
+
+  local snapshot_idx
   for i = #_G.pre_jump_buffers, 1, -1 do
     if not _G.pre_jump_buffers[i][current_buf] then
-      snapshot = _G.pre_jump_buffers[i]
       snapshot_idx = i
       break
     end
   end
+  if not snapshot_idx then
+    return
+  end
 
-  vim.cmd("normal! \15")
+  for i = #_G.pre_jump_buffers, snapshot_idx, -1 do
+    table.remove(_G.pre_jump_buffers, i)
+  end
 
-  if snapshot then
-    for i = #_G.pre_jump_buffers, snapshot_idx, -1 do
-      table.remove(_G.pre_jump_buffers, i)
-    end
-    if not snapshot[current_buf] and vim.api.nvim_get_current_buf() ~= current_buf then
-      vim.api.nvim_buf_delete(current_buf, { force = false })
-    end
+  -- Don't close buffers with unsaved edits or that are visible in another window
+  if vim.api.nvim_buf_is_valid(current_buf)
+      and not vim.bo[current_buf].modified
+      and #vim.fn.win_findbuf(current_buf) == 0 then
+    pcall(vim.api.nvim_buf_delete, current_buf, { force = false })
   end
 end, { desc = "Jump back (close transient buffers)" })

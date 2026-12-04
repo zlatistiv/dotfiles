@@ -2,15 +2,15 @@ return {
   cmd = { "rust-analyzer" },
   filetypes = { "rust" },
   root_markers = { "Cargo.toml", ".git" },
-
-  capabilities = vim.lsp.protocol.make_client_capabilities(),
+  -- capabilities come from blink.cmp (vim.lsp.config('*')), keymaps from the
+  -- LspAttach autocmd in lua/config/autocmds.lua
 
   settings = {
     ["rust-analyzer"] = {
       cargo = {
         allFeatures = true,
       },
-      checkOnSave = {
+      check = {
         command = "clippy",
       },
       diagnostics = {
@@ -18,14 +18,4 @@ return {
       },
     },
   },
-
-  on_attach = function(client, bufnr)
-    local bufmap = function(mode, lhs, rhs, desc)
-      vim.keymap.set(mode, lhs, rhs, { buffer = bufnr, desc = desc })
-    end
-
-    bufmap("n", "gd", _G.tracked_definition, "Go to definition")
-    bufmap("n", "K", vim.lsp.buf.hover, "Hover documentation")
-    bufmap("n", "<leader>rn", vim.lsp.buf.rename, "Rename symbol")
-  end,
 }

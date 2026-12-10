@@ -27,5 +27,5 @@ EOF
 }
 
 claude() {
-	podman run -it --rm -v claude-data:/root/.claude -v $(pwd):$(pwd) -w $(pwd) claude-box /root/.local/bin/claude "$@"
+	podman run -it --rm -v claude-data:/root/.claude -v $(pwd):$(pwd):Z -w $(pwd) claude-box /root/.local/bin/claude "$@"
 }

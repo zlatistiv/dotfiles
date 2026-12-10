@@ -27,9 +27,30 @@ return {
         branch = "main",
         lazy = false, -- this branch does not support lazy-loading
         build = ":TSUpdate",
-        config = function()
+        config = function(plugin)
+            local ts = require("nvim-treesitter")
+
+            -- An old `master` checkout lacks `install()`; lazy.nvim won't switch
+            -- branches on its own, so move to the locked `main` commit and reload.
+            if type(ts.install) ~= "function" then
+                if vim.g.ts_branch_migrated then
+                    vim.notify("nvim-treesitter: still not on `main` after restore; run :Lazy sync", vim.log.levels.WARN)
+                    return
+                end
+                vim.g.ts_branch_migrated = true
+                vim.schedule(function()
+                    vim.notify("nvim-treesitter: switching old `master` checkout to `main`...")
+                    require("lazy").restore({ plugins = { "nvim-treesitter" }, wait = true, show = false })
+                    -- parsers built by `master` are incompatible with `main`
+                    vim.fn.delete(plugin.dir .. "/parser", "rf")
+                    vim.fn.delete(plugin.dir .. "/parser-info", "rf")
+                    vim.cmd("Lazy reload nvim-treesitter")
+                end)
+                return
+            end
+
             -- async; already-installed parsers are skipped
-            require("nvim-treesitter").install(parsers)
+            ts.install(parsers)
 
             vim.api.nvim_create_autocmd("FileType", {
                 group = vim.api.nvim_create_augroup("treesitter-start", { clear = true }),

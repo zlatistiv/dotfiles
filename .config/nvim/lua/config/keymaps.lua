@@ -1,3 +1,7 @@
+-- Space is the leader: make it do nothing on its own in normal/visual mode,
+-- so a slow leader combo no longer falls back to "move cursor right".
+vim.keymap.set({ 'n', 'x' }, '<Space>', '<Nop>', { silent = true })
+
 vim.keymap.set('n', '<Esc>', '<cmd>nohlsearch<CR>')
 
 -- Telescope mappings live in lua/plugins/telescope.lua
